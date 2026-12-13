@@ -854,3 +854,8 @@ body.menu-is-open .wa-float { display: none; }
 .nf .cta { margin-top: 24px; }
 .nf-ar { margin-top: 56px; padding-top: 32px; border-top: 1px solid var(--line); font-family: "IBM Plex Sans Arabic", var(--f-body); }
 body.ol-open .wa-float { display: none; }
+
+/* Keep the order bar's buttons clear of Netlify's "Powered by Netlify" badge (fixed, bottom right) */
+.ol-bar { padding-bottom: calc(60px + env(safe-area-inset-bottom, 0px)); }
+body.has-olbar .wa-float { bottom: calc(150px + env(safe-area-inset-bottom, 0px)); }
+body.has-olbar .site-footer { padding-bottom: 170px; }

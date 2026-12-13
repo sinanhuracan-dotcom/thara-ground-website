@@ -72,7 +72,7 @@ function localBusinessLD(lang, file) {
 }
 
 function pageHTML(ctx, file, counterpart) {
-  const base = relBase(file);
+  const base = ctx.base != null && ctx.page === 'notfound' ? ctx.base : relBase(file);
   const title = R.title(ctx), desc = R.description(ctx);
   const body = R.render(ctx);
   const isAr = ctx.lang === 'ar';
@@ -93,7 +93,15 @@ function pageHTML(ctx, file, counterpart) {
 <meta property="og:locale" content="${isAr ? 'ar_SA' : 'en_US'}">
 <meta property="og:title" content="${esc(title)}">
 <meta property="og:description" content="${esc(desc)}">
+<meta property="og:site_name" content="${esc(R.t(ctx.lang, 'brand.full'))}">
+<meta property="og:url" content="${esc(absUrl(file))}">
+<meta property="og:image" content="${ROOT}/assets/img/og.jpg">
+<meta property="og:image:width" content="1200">
+<meta property="og:image:height" content="630">
+<meta property="og:image:alt" content="${esc(R.t(ctx.lang, 'img.hero'))}">
+<meta name="twitter:card" content="summary_large_image">
 <link rel="icon" href="${base}assets/img/favicon.png" type="image/png">
+<link rel="apple-touch-icon" href="${base}assets/img/apple-touch-icon.png">
 <link rel="preconnect" href="https://fonts.googleapis.com">
 <link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
 <link rel="stylesheet" href="${FONTS}">
@@ -111,6 +119,17 @@ ${ctx.page === 'home' ? localBusinessLD(ctx.lang, file) : ''}
 </body>
 </html>
 `;
+}
+
+// 404 page (Netlify serves /404.html for any missing address). Links start with / so they work from any folder.
+{
+  const ctx = { lang: 'en', page: 'notfound', slug: '', base: '/' };
+  let html = pageHTML(ctx, '404.html', 'ar/index.html')
+    .replace(/<link rel="canonical"[^>]*>\n<link rel="alternate"[^>]*>\n<link rel="alternate"[^>]*>\n<link rel="alternate"[^>]*>\n/, '<meta name="robots" content="noindex">\n')
+    .replace(/<meta property="og:url"[^>]*>\n/, '')
+    .replace('data-alt="ar/index.html"', 'data-alt="/ar/index.html"');
+  if (html.indexOf('noindex') < 0) throw new Error('404: head tags not replaced');
+  write('404.html', html);
 }
 
 const urls = [];

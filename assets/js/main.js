@@ -31,7 +31,144 @@
     initHero();
     initCounters();
     initReveal();
+    initOrder();
+    initSearch();
+    initOpenBadge();
     root.classList.remove('relang');
+  }
+
+  /* ---------- "Open now" badge, from Saudi time (Asia/Riyadh is UTC+3 all year) ---------- */
+  function initOpenBadge() {
+    var els = $$('[data-open-badge]'); if (!els.length) return;
+    function update() {
+      var now = new Date(Date.now() + 3 * 3600 * 1000);
+      var m = now.getUTCHours() * 60 + now.getUTCMinutes();
+      var open = m >= 4 * 60 + 30 && m < 20 * 60 + 30;
+      els.forEach(function (el) {
+        el.textContent = R.t(lang, open ? 'open.now' : 'open.closed');
+        el.classList.toggle('is-open', open);
+        el.hidden = false;
+      });
+    }
+    update();
+    var id = setInterval(update, 60000);
+    cleanups.push(function () { clearInterval(id); });
+  }
+
+  /* ---------- product search (product pages) ---------- */
+  function initSearch() {
+    var input = $('#findInput'); if (!input) return;
+    var empty = $('#findEmpty'), status = $('#findStatus'), timer = 0;
+    function norm(x) { return (x || '').toLowerCase().replace(/[\u064B-\u0652\u0640]/g, '').replace(/[أإآ]/g, 'ا').replace(/ة/g, 'ه').replace(/ى/g, 'ي').trim(); }
+    function run() {
+      var q = norm(input.value), shown = 0;
+      $$('.cat-sec').forEach(function (sec) {
+        var any = 0;
+        $$('.item', sec).forEach(function (li) {
+          var ok = !q || norm(li.getAttribute('data-search')).indexOf(q) >= 0;
+          li.hidden = !ok; if (ok) { any++; shown++; }
+        });
+        sec.hidden = !any;
+      });
+      empty.hidden = !q || shown > 0;
+      clearTimeout(timer);
+      timer = setTimeout(function () { status.textContent = q ? (shown ? R.t(lang, 'find.count', { n: shown }) : R.t(lang, 'find.none')) : ''; }, 500);
+    }
+    input.addEventListener('input', run);
+    input.addEventListener('search', run);
+    cleanups.push(function () { clearTimeout(timer); });
+  }
+
+  /* ---------- order list (product pages): kept in localStorage, sent as one WhatsApp message ---------- */
+  var ORDER_KEY = 'tg-order';
+  var ITEMS = {};
+  D.categories.forEach(function (c) { c.items.forEach(function (it) { ITEMS[R.itemId(c.slug, it)] = it; }); });
+  function loadOrder() {
+    try { var a = JSON.parse(localStorage.getItem(ORDER_KEY) || '[]'); return Array.isArray(a) ? a.filter(function (x) { return x && ITEMS[x.id]; }) : []; }
+    catch (e) { return []; }
+  }
+  function saveOrder(list) { store(ORDER_KEY, JSON.stringify(list)); }
+  function unitText(u, q) {
+    if (lang === 'ar') {
+      var F = { crate: ['صندوق واحد', 'صندوقان', 'صناديق', 'صندوقًا'], carton: ['كرتون واحد', 'كرتونان', 'كراتين', 'كرتونًا'], kg: ['كيلو واحد', 'كيلوان', 'كيلو', 'كيلو'] }[u] || ['', '', '', ''];
+      if (q === 1) return F[0];
+      if (q === 2) return F[1];
+      if (q % 100 >= 3 && q % 100 <= 10) return q + ' ' + F[2];
+      return q + ' ' + F[3];
+    }
+    return q + ' ' + R.t(lang, 'u.' + u + (q === 1 ? '.1' : '.n'));
+  }
+  function countText(n) {
+    if (n === 1) return R.t(lang, 'ol.count1');
+    if (lang === 'ar') { if (n === 2) return R.t(lang, 'ol.count2'); if (n >= 3 && n <= 10) return R.t(lang, 'ol.countFew', { n: n }); }
+    return R.t(lang, 'ol.count', { n: n });
+  }
+  function itemName(id) { var it = ITEMS[id]; return it ? (it.name[lang] || it.name.en) : id; }
+  function orderMessage(list) {
+    return R.t(lang, 'ol.msgHead') + '\n' + list.map(function (x) { return '- ' + itemName(x.id) + ': ' + unitText(x.u, x.q); }).join('\n') + '\n\n' + R.t(lang, 'ol.msgFoot');
+  }
+  function initOrder() {
+    var bar = $('#olBar');
+    body.classList.toggle('has-olbar', false);
+    if (!bar) return;
+    var panel = $('#olPanel'), toggle = $('#olToggle'), lines = $('#olLines'), count = $('#olCount');
+    function clampQ(v) { v = parseInt(v, 10); return isNaN(v) || v < 1 ? 1 : Math.min(v, 9999); }
+    function render() {
+      var list = loadOrder(), map = {};
+      list.forEach(function (x) { map[x.id] = x; });
+      $$('.item[data-id]').forEach(function (li) {
+        var x = map[li.getAttribute('data-id')], add = $('.ol-add', li), q = $('.ol-q', li);
+        add.hidden = !!x; q.hidden = !x;
+        li.classList.toggle('in-list', !!x);
+        if (x) {
+          var n = $('.ol-n', li); if (document.activeElement !== n) n.value = x.q;
+          $('.ol-unit', li).value = x.u;
+        }
+      });
+      bar.hidden = !list.length;
+      body.classList.toggle('has-olbar', !!list.length);
+      if (!list.length) { panel.hidden = true; toggle.setAttribute('aria-expanded', 'false'); body.classList.remove('ol-open'); }
+      count.textContent = countText(list.length);
+      lines.innerHTML = list.map(function (x) {
+        return '<li><span>' + R.esc(itemName(x.id)) + '</span><b dir="auto">' + R.esc(unitText(x.u, x.q)) + '</b>' +
+          '<button type="button" class="ol-line-x" data-remove="' + R.esc(x.id) + '" aria-label="' + R.esc(R.t(lang, 'ol.remove', { name: itemName(x.id) })) + '">&times;</button></li>';
+      }).join('');
+    }
+    function update(id, fn) {
+      var list = loadOrder(), i = -1;
+      list.forEach(function (x, k) { if (x.id === id) i = k; });
+      var cur = i >= 0 ? list[i] : null, next = fn(cur);
+      if (next && i >= 0) list[i] = next; else if (next) list.push(next); else if (i >= 0) list.splice(i, 1);
+      saveOrder(list); render();
+    }
+    function onClick(e) {
+      var li = e.target.closest('.item[data-id]'), id = li && li.getAttribute('data-id');
+      if (li && e.target.closest('.ol-add')) { update(id, function () { return { id: id, q: 1, u: 'crate' }; }); var n = $('.ol-n', li); if (n) n.focus(); return; }
+      if (li && e.target.closest('.ol-plus')) { update(id, function (x) { return x && { id: id, q: clampQ(x.q + 1), u: x.u }; }); return; }
+      if (li && e.target.closest('.ol-minus')) { update(id, function (x) { return x && x.q > 1 ? { id: id, q: x.q - 1, u: x.u } : null; }); if (!li.classList.contains('in-list')) $('.ol-add', li).focus(); return; }
+      if (li && e.target.closest('.ol-x')) { update(id, function () { return null; }); $('.ol-add', li).focus(); return; }
+      var rm = e.target.closest('[data-remove]');
+      if (rm) { update(rm.getAttribute('data-remove'), function () { return null; }); if (!loadOrder().length) return; var nx = $('.ol-line-x', lines) || toggle; nx.focus(); return; }
+      if (e.target.closest('#olToggle')) { var open = panel.hidden; panel.hidden = !open; toggle.setAttribute('aria-expanded', String(open)); body.classList.toggle('ol-open', open); return; }
+      if (e.target.closest('#olClear')) { saveOrder([]); render(); return; }
+      if (e.target.closest('#olSend')) {
+        var list = loadOrder(); if (!list.length) return;
+        /* Open WhatsApp synchronously (inside the user gesture) so popup blockers allow it. */
+        window.open('https://wa.me/' + D.company.whatsapp + '?text=' + encodeURIComponent(orderMessage(list)), '_blank', 'noopener');
+      }
+    }
+    function onChange(e) {
+      var li = e.target.closest('.item[data-id]'); if (!li) return;
+      var id = li.getAttribute('data-id');
+      if (e.target.matches('.ol-unit')) update(id, function (x) { return x && { id: id, q: x.q, u: e.target.value }; });
+      if (e.target.matches('.ol-n')) update(id, function (x) { return x && { id: id, q: clampQ(e.target.value), u: x.u }; });
+    }
+    function onStorage(e) { if (e.key === ORDER_KEY) render(); }
+    app.addEventListener('click', onClick);
+    app.addEventListener('change', onChange);
+    window.addEventListener('storage', onStorage);
+    render();
+    cleanups.push(function () { app.removeEventListener('click', onClick); app.removeEventListener('change', onChange); window.removeEventListener('storage', onStorage); });
   }
 
   /* ---------- theme ---------- */
@@ -143,7 +280,9 @@
   function setMenu(open) {
     var h = $('#siteHeader'), b = $('#menuBtn'); if (!h || !b) return;
     h.classList.toggle('menu-open', open);
+    body.classList.toggle('menu-is-open', open);
     b.setAttribute('aria-expanded', String(open));
+    b.setAttribute('aria-label', R.t(lang, open ? 'nav.close' : 'nav.menu'));
   }
   document.addEventListener('click', function (e) {
     var lb = e.target.closest('[data-lang]');
@@ -175,19 +314,28 @@
     var f = e.target.closest('#contactForm'); if (!f) return;
     e.preventDefault();
     var v = function (n) { return (f.elements[n].value || '').trim(); };
-    var text = R.t(lang, 'form.template', { name: v('name'), phone: v('phone') || '-', msg: v('msg') });
     var status = $('#formStatus');
+    function setErr(n, key) {
+      var el = f.elements[n], err = f.querySelector('#e-' + n);
+      if (err) err.textContent = key ? R.t(lang, key) : '';
+      if (key) el.setAttribute('aria-invalid', 'true'); else el.removeAttribute('aria-invalid');
+      return !key;
+    }
+    var digits = v('phone').replace(/[\s\-().]/g, '');
+    var phoneOk = !digits || /^(\+|00)?\d{9,15}$/.test(digits);
+    var ok = [setErr('name', v('name') ? null : 'form.errName'), setErr('phone', phoneOk ? null : 'form.errPhone'), setErr('msg', v('msg') ? null : 'form.errMsg')];
+    var bad = ['name', 'phone', 'msg'].filter(function (n, k) { return !ok[k]; });
+    if (bad.length) { if (status) status.textContent = ''; f.elements[bad[0]].focus(); return; }
+    var text = R.t(lang, 'form.template', { name: v('name'), phone: v('phone') || '-', msg: v('msg') });
     /* Open WhatsApp synchronously (inside the user gesture) so popup blockers allow it. */
     window.open('https://wa.me/' + D.company.whatsapp + '?text=' + encodeURIComponent(text), '_blank', 'noopener');
-    /* Save a copy in Netlify Forms (dashboard / notifications). */
-    var body = new URLSearchParams(new FormData(f)).toString();
-    fetch('/', { method: 'POST', headers: { 'Content-Type': 'application/x-www-form-urlencoded' }, body: body })
-      .then(function (r) { if (!r.ok) throw new Error(); })
-      .catch(function () { /* WhatsApp already opened, so the enquiry still reaches us */ })
-      .then(function () {
-        if (status) status.textContent = R.t(lang, 'form.thanks');
-        f.reset();
-      });
+    if (status) status.textContent = R.t(lang, 'form.thanks');
+    f.reset();
+  });
+  document.addEventListener('input', function (e) {
+    var el = e.target; if (!el.closest || !el.closest('#contactForm') || !el.hasAttribute('aria-invalid')) return;
+    el.removeAttribute('aria-invalid');
+    var err = document.getElementById('e-' + el.name); if (err) err.textContent = '';
   });
   document.addEventListener('keydown', function (e) { if (e.key === 'Escape') setMenu(false); });
   window.addEventListener('resize', function () { if (window.innerWidth > 960) setMenu(false); });

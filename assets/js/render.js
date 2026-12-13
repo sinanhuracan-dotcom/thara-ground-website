@@ -48,6 +48,14 @@
     function divBy(id) { return D.divisions.filter(function (d) { return d.id === id; })[0]; }
     function divOfCat(slug) { return D.divisions.filter(function (d) { return d.cats.indexOf(slug) >= 0; })[0]; }
     function catBy(slug) { return D.categories.filter(function (c) { return c.slug === slug; })[0]; }
+    // Number of product lines, with correct Arabic plural forms (1, 2, 3 to 10, 11 and more).
+    function countLabel(lang, n) {
+      if (n === 1) return t(lang, 'cat.count1');
+      if (lang === 'ar') { if (n === 2) return t(lang, 'cat.count2'); if (n >= 3 && n <= 10) return t(lang, 'cat.countFew', { n: n }); }
+      return t(lang, 'cat.count', { n: n });
+    }
+    // Stable id for a product line, used by the order list (does not change with the language).
+    function itemId(slug, it) { return slug + '--' + it.name.en.toLowerCase().replace(/[^a-z0-9]+/g, '-').replace(/^-|-$/g, ''); }
 
     function links(ctx) {
       var base = ctx.base || '';
@@ -136,7 +144,7 @@
       var prodLinks = D.divisions.map(function (d) {
         return '<li><a href="' + L.div(d.id) + '">' + esc(t(lang, 'supply.' + d.id + '.t')) + '</a></li>';
       }).join('') + '<li><a href="' + L.sect('supply') + '">' + esc(t(lang, 'footer.all')) + '</a></li>';
-      var co = ['about', 'why', 'brands', 'how', 'locations', 'contact'].map(function (id) {
+      var co = ['industries', 'about', 'why', 'brands', 'how', 'locations', 'contact'].map(function (id) {
         return '<li><a href="' + L.sect(id) + '">' + esc(t(lang, 'nav.' + id)) + '</a></li>';
       }).join('');
       var contactCol = '<h2 class="foot-h">' + esc(t(lang, 'footer.contact')) + '</h2><ul class="foot-contact">' +
@@ -168,6 +176,13 @@
       return '<a class="wa-float" href="' + waUrl(t(lang, 'wa.text')) + '" target="_blank" rel="noopener" aria-label="' + esc(t(lang, 'wa.label')) + '">' + ICON.chat + '</a>';
     }
 
+    // Google Map of the shop, loaded only when it scrolls near the screen.
+    function mapEmbed(lang) {
+      return '<div class="map-embed"><iframe src="https://www.google.com/maps?q=Dammam+Vegetable+Market&hl=' + lang + '&output=embed" title="' + esc(t(lang, 'loc.mapTitle')) + '" loading="lazy" referrerpolicy="no-referrer-when-downgrade" allowfullscreen></iframe></div>';
+    }
+    // "Open now" / "Closed now": filled in by main.js from Saudi time. Hidden until then, so nothing shows without JavaScript.
+    function openBadge() { return ' <span class="open-badge" data-open-badge hidden></span>'; }
+
     /* ---------- home page sections ---------- */
     function stats(ctx) {
       var lang = ctx.lang;
@@ -189,7 +204,7 @@
       }
       return '<section class="hero" id="top" aria-labelledby="heroTitle">' +
         '<div class="hero-media" aria-hidden="true">' + media + '</div><div class="hero-shade" aria-hidden="true"></div>' +
-        '<div class="wrap hero-in"><div class="hero-copy" role="tabpanel">' +
+        '<div class="wrap hero-in"><div class="hero-copy"' + (H.slides > 1 ? ' role="tabpanel"' : '') + '>' +
         '<p class="hero-eyebrow">' + esc(t(lang, 'hero.eyebrow')) + '</p>' +
         '<h1 id="heroTitle">' + rich(t(lang, 'hero.1.title')) + '</h1>' +
         '<p class="lead" id="heroSub">' + esc(t(lang, 'hero.1.sub')) + '</p>' +
@@ -212,7 +227,7 @@
         return '<a class="card cat-card reveal" style="--i:' + (i % 4) + '" href="' + L.cat(c.slug) + '">' +
           '<span class="cat-img">' + photo('cat', c.slug, c, L, [800, 600], false, t(lang, 'img.cat', { name: pick(c.name, lang) })) + '</span>' +
           '<span class="cat-body"><span class="cat-name">' + esc(pick(c.name, lang)) + '</span>' +
-          '<span class="cat-count">' + esc(t(lang, c.items.length === 1 ? 'cat.count1' : 'cat.count', { n: c.items.length })) + '</span></span></a>';
+          '<span class="cat-count">' + esc(countLabel(lang, c.items.length)) + '</span></span></a>';
       }).join('');
       var names = D.categories.map(function (c) { return '<li><span class="mq-dot" aria-hidden="true"></span>' + esc(pick(c.name, lang)) + '</li>'; }).join('');
       return '<section class="sec" id="products" aria-labelledby="productsT"><div class="wrap">' +
@@ -221,15 +236,27 @@
         '<div class="mq-wrap" aria-hidden="true">' + marquee(names, 'mq-names') + '</div></section>';
     }
 
+    // "Who we serve": icon cards for each kind of trade buyer, then a WhatsApp line for anyone else.
     function industries(ctx) {
-      var lang = ctx.lang, L = links(ctx);
+      var lang = ctx.lang;
+      function svg(d) { return '<svg viewBox="0 0 24 24" width="26" height="26" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + d + '</svg>'; }
+      var IC = {
+        supermarkets: svg('<circle cx="9" cy="20" r="1.5"/><circle cx="18" cy="20" r="1.5"/><path d="M2 3h3l2.7 12.2a2 2 0 0 0 2 1.6h7.9a2 2 0 0 0 2-1.6L21 7H6"/>'),
+        restaurants: svg('<path d="M7 2v8a2 2 0 0 0 2 2h0a2 2 0 0 0 2-2V2M9 12v10"/><path d="M17 2c-1.7 1-3 3.5-3 6.5V13h3v9"/>'),
+        hotels: svg('<path d="M3 21V6a2 2 0 0 1 2-2h8a2 2 0 0 1 2 2v15M15 10h4a2 2 0 0 1 2 2v9M2 21h20"/><path d="M7 8h4M7 12h4M7 16h4"/>'),
+        juice: svg('<path d="M6 8h12l-1.5 12.2a2 2 0 0 1-2 1.8H9.5a2 2 0 0 1-2-1.8z"/><path d="M12 8l2-6h3M6.5 13h11"/>'),
+        grocers: svg('<path d="M3 9l1.5-5h15L21 9M4 9v11h16V9M9 20v-6h6v6"/><path d="M3 9h18"/>'),
+        camps: svg('<path d="M12 3L2 21h20L12 3z"/><path d="M12 21l-4-7M12 21l4-7"/>')
+      };
       var cards = D.industries.map(function (x, i) {
-        return '<article class="card ind-card reveal" style="--i:' + (i % 3) + '"><div class="ind-img">' + photo('ind', x.id, x, L, [800, 600], false, t(lang, 'ind.' + x.id + '.t')) +
-          '<span class="ind-n">0' + (i + 1) + '</span></div><div class="ind-body"><h3>' + esc(t(lang, 'ind.' + x.id + '.t')) + '</h3><p>' + esc(t(lang, 'ind.' + x.id + '.d')) + '</p></div></article>';
+        return '<article class="card serve-card reveal" style="--i:' + (i % 3) + '"><span class="serve-ic">' + (IC[x.id] || '') + '</span>' +
+          '<h3>' + esc(t(lang, 'ind.' + x.id + '.t')) + '</h3><p>' + esc(t(lang, 'ind.' + x.id + '.d')) + '</p></article>';
       }).join('');
       return '<section class="sec alt" id="industries" aria-labelledby="indT"><div class="wrap">' +
         sectionHead(lang, 'industries.eyebrow', 'industries.title', 'industries.sub', 'indT') +
-        '<div class="grid-3">' + cards + '</div></div></section>';
+        '<div class="grid-3 serve-grid">' + cards + '</div>' +
+        '<p class="serve-more reveal">' + esc(t(lang, 'industries.other')) + ' <a href="' + waUrl(t(lang, 'wa.text')) + '" target="_blank" rel="noopener">' + esc(t(lang, 'industries.msg')) + ICON.arrow + '</a></p>' +
+        '</div></section>';
     }
 
     function why(ctx) {
@@ -323,7 +350,7 @@
       var lang = ctx.lang, L = links(ctx);
       var items = [['fw', 'M3 9l1.5-5h15L21 9M4 9v11h16V9M9 20v-6h6v6'], ['fd', 'M12 21c-4.5 0-8-3.2-8-7.5C4 9 8 7 12 8c4-1 8 1 8 5.5 0 4.3-3.5 7.5-8 7.500zM12 8c0-2 1-3.500 3-4.500']];
       var cards = items.map(function (it, i) {
-        var mark = true ? '<span class="vent-logo"><img src="' + L.asset('img/freshday.png') + '" alt="' + esc(t(lang, 'img.freshday')) + '" width="417" height="398" loading="lazy" decoding="async"></span>' : null;
+        var mark = it[0] === 'fd' ? '<span class="vent-logo"><img src="' + L.asset('img/freshday.png') + '" alt="' + esc(t(lang, 'img.freshday')) + '" width="417" height="398" loading="lazy" decoding="async"></span>' : null;
         return '<article class="card vent-card reveal" style="--i:' + i + '">' + (mark || '<span class="vm-ic" aria-hidden="true"><svg viewBox="0 0 24 24" width="28" height="28" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round"><path d="' + it[1] + '"/></svg></span>') +
           '<p class="vent-tag">' + esc(t(lang, 'grp.tag')) + '</p><h3>' + esc(t(lang, 'grp.' + it[0] + '.t')) + '</h3><p>' + esc(t(lang, 'grp.' + it[0] + '.d')) + '</p></article>';
       }).join('');
@@ -337,7 +364,8 @@
       return '<section class="sec" id="locations" aria-labelledby="locT"><div class="wrap">' +
         sectionHead(lang, 'loc.eyebrow', 'loc.title', null, 'locT') +
         '<div class="grid-2"><article class="card loc-card reveal"><h3>' + esc(t(lang, 'loc.shop')) + '</h3>' +
-        '<p>' + esc(t(lang, 'contact.addressVal')) + '</p><p class="muted">' + esc(t(lang, 'contact.hoursVal')) + '</p>' +
+        '<p>' + esc(t(lang, 'contact.addressVal')) + '</p><p class="muted">' + esc(t(lang, 'contact.hoursVal')) + openBadge() + '</p>' +
+        mapEmbed(lang) +
         '<a class="btn" href="' + D.company.mapUrl + '" target="_blank" rel="noopener">' + esc(t(lang, 'loc.map')) + ICON.arrow + '</a></article>' +
         '<article class="card loc-card reveal" style="--i:1"><h3>' + esc(t(lang, 'loc.deliver')) + '</h3><ul class="chips" role="list">' + chips + '</ul>' +
         '<p class="order-min"><strong>' + esc(t(lang, 'min.delivery')) + '</strong><br>' + esc(t(lang, 'min.pickup')) + '</p></article></div></div></section>';
@@ -403,10 +431,13 @@
         return '<div class="ct-row"><span class="ct-ic"><svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">' + IC[key] + '</svg></span>' +
           '<div><dt>' + esc(t(lang, 'contact.' + key)) + '</dt><dd>' + value + '</dd></div></div>';
       }
+      function field(n, input) {
+        return '<div class="fld"><label for="f-' + n + '">' + esc(t(lang, 'form.' + n)) + '</label>' + input + '<span class="fld-err" id="e-' + n + '"></span></div>';
+      }
       var info = row('phone', '<a href="tel:' + tel + '" dir="ltr">' + esc(D.company.phone) + '</a>') +
         row('email', '<a href="mailto:' + D.company.email + '">' + esc(D.company.email) + '</a>') +
         row('address', '<a href="' + D.company.mapUrl + '" target="_blank" rel="noopener">' + esc(t(lang, 'contact.addressVal')) + '</a>') +
-        row('hours', esc(t(lang, 'contact.hoursVal')));
+        row('hours', esc(t(lang, 'contact.hoursVal')) + openBadge());
       return '<section class="sec alt ct-sec" id="contact" aria-labelledby="contactT">' +
         '<div class="ct-banner"><img class="ct-bg" src="' + L.asset(D.hero.image) + '" alt="" loading="lazy" decoding="async">' +
         '<div class="wrap ct-head">' + (crumbs || '') + '<p class="eyebrow">' + esc(t(lang, 'contact.eyebrow')) + '</p>' +
@@ -414,11 +445,11 @@
         '<p class="lead">' + esc(t(lang, 'contact.lead')) + '</p>' +
         '<div class="cta"><a class="btn primary lg" href="' + waUrl(t(lang, 'wa.text')) + '" target="_blank" rel="noopener">' + esc(t(lang, 'cta.order')) + ICON.arrow + '</a>' +
         '<a class="btn lg" href="tel:' + tel + '" dir="ltr">' + esc(D.company.phone) + '</a></div></div></div>' +
-        '<div class="wrap ct-body"><dl class="contact-list card ct-card">' + info + '</dl>' +
-        '<form class="card contact-form reveal" id="contactForm" name="contact" method="POST" data-netlify="true" style="--i:1"><input type="hidden" name="form-name" value="contact"><h3>' + esc(t(lang, 'form.title')) + '</h3>' +
-        '<label>' + esc(t(lang, 'form.name')) + '<input name="name" autocomplete="name" required></label>' +
-        '<label>' + esc(t(lang, 'form.phone')) + '<input name="phone" type="tel" autocomplete="tel" dir="ltr"></label>' +
-        '<label>' + esc(t(lang, 'form.msg')) + '<textarea name="msg" rows="4" required></textarea></label>' +
+        '<div class="wrap ct-body"><div class="ct-side"><dl class="contact-list card ct-card">' + info + '</dl>' + (crumbs ? mapEmbed(lang) : '') + '</div>' +
+        '<form class="card contact-form reveal" id="contactForm" name="contact" novalidate style="--i:1"><h3>' + esc(t(lang, 'form.title')) + '</h3>' +
+        field('name', '<input id="f-name" name="name" autocomplete="name" required aria-describedby="e-name">') +
+        field('phone', '<input id="f-phone" name="phone" type="tel" inputmode="tel" autocomplete="tel" dir="ltr" aria-describedby="e-phone">') +
+        field('msg', '<textarea id="f-msg" name="msg" rows="4" required aria-describedby="e-msg"></textarea>') +
         '<button class="btn primary" type="submit">' + esc(t(lang, 'form.send')) + ICON.arrow + '</button>' +
         '<p class="muted">' + esc(t(lang, 'min.form')) + '</p><p class="muted">' + esc(t(lang, 'form.note')) + '</p><p class="form-status" id="formStatus" role="status" aria-live="polite"></p></form></div></section>';
     }
@@ -431,12 +462,14 @@
       var sections = dv.cats.map(function (sl, k) {
         var c = catBy(sl); if (!c) return '';
         var items = c.items.map(function (it, i) {
-          return '<li class="card item reveal" style="--i:' + (i % 4) + '"><span class="item-name">' + esc(pick(it.name, lang)) + '</span>' +
-            (it.pack ? '<span class="item-pack"><small>' + esc(t(lang, 'cat.pack')) + '</small>' + esc(t(lang, 'pack.' + it.pack)) + '</span>' : '') + '</li>';
+          var nm = pick(it.name, lang);
+          return '<li class="card item reveal" style="--i:' + (i % 4) + '" data-id="' + itemId(sl, it) + '" data-search="' + esc((it.name.en + ' ' + it.name.ar).toLowerCase()) + '"><span class="item-name">' + esc(nm) + '</span>' +
+            (it.pack ? '<span class="item-pack"><small>' + esc(t(lang, 'cat.pack')) + '</small>' + esc(t(lang, 'pack.' + it.pack)) + '</span>' : '') +
+            orderCtl(lang, nm) + '</li>';
         }).join('');
         return '<section class="sec cat-sec' + (k % 2 ? ' alt' : '') + '" id="' + sl + '" aria-labelledby="h-' + sl + '"><div class="wrap">' +
           '<div class="cat-head"><span class="cat-thumb">' + photo('cat', sl, c, L, [800, 600], false, t(lang, 'img.cat', { name: pick(c.name, lang) })) + '</span><div><h2 class="title sm" id="h-' + sl + '">' + esc(pick(c.name, lang)) + '</h2>' +
-          '<p class="muted">' + esc(t(lang, 'cat.count', { n: c.items.length })) + '</p></div></div>' +
+          '<p class="muted">' + esc(countLabel(lang, c.items.length)) + '</p></div></div>' +
           '<ul class="items" role="list">' + items + '</ul></div></section>';
       }).join('');
       var others = D.divisions.map(function (x) {
@@ -444,50 +477,96 @@
         return '<a class="chip' + (cur ? ' current' : '') + '" href="' + L.div(x.id) + '"' + (cur ? ' aria-current="page"' : '') + '>' + esc(t(lang, 'supply.' + x.id + '.t')) + '</a>';
       }).join('');
       var wa = waUrl(t(lang, 'wa.textFor', { name: name }));
+      var search = '<section class="find-bar" aria-label="' + esc(t(lang, 'find.label')) + '"><div class="wrap find-in">' +
+        '<label class="find-box"><span class="sr">' + esc(t(lang, 'find.label')) + '</span>' +
+        '<svg viewBox="0 0 24 24" width="20" height="20" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="11" cy="11" r="7"/><path d="M20 20l-3.5-3.5"/></svg>' +
+        '<input type="search" id="findInput" placeholder="' + esc(t(lang, 'find.ph', { name: name })) + '" autocomplete="off" enterkeyhint="search"></label>' +
+        '<p class="ol-hint">' + esc(t(lang, 'ol.hint')) + '</p></div></section>' +
+        '<div class="wrap find-empty" id="findEmpty" hidden><p>' + esc(t(lang, 'find.none')) + ' <a href="' + wa + '" target="_blank" rel="noopener">' + esc(t(lang, 'find.ask')) + ICON.arrow + '</a></p></div>' +
+        '<p class="sr" id="findStatus" role="status" aria-live="polite"></p>';
       return '<main id="main"><section class="page-hero" style="--h:' + first.hue + '"><div class="wrap">' +
-        '<nav class="crumbs" aria-label="Breadcrumb"><a href="' + L.home + '">' + esc(t(lang, 'cat.home')) + '</a><span aria-hidden="true">/</span>' +
+        '<nav class="crumbs" aria-label="' + esc(t(lang, 'nav.crumbs')) + '"><a href="' + L.home + '">' + esc(t(lang, 'cat.home')) + '</a><span aria-hidden="true">/</span>' +
         '<a href="' + L.sect('supply') + '">' + esc(t(lang, 'supply.title')) + '</a><span aria-hidden="true">/</span><span aria-current="page">' + esc(name) + '</span></nav>' +
         '<div class="ph"><div class="ph-img">' + photo('cat', first.slug, dv.image ? dv : first, L, [800, 600], true, t(lang, 'img.div.' + dv.id)) + '</div><div><h1>' + esc(name) + '</h1><p class="lead">' + esc(t(lang, 'supply.' + dv.id + '.d')) + '</p>' +
         '<div class="chips jump">' + jump + '</div></div></div>' +
         '<div class="cta"><a class="btn primary lg" href="' + wa + '" target="_blank" rel="noopener">' + esc(t(lang, 'cta.order')) + ICON.arrow + '</a>' +
         '<a class="btn lg" href="tel:' + D.company.phone.replace(/\s/g, '') + '" dir="ltr">' + esc(D.company.phone) + '</a></div></div></section>' +
-        sections +
+        search + sections +
         '<section class="sec" aria-labelledby="othersT"><div class="wrap"><p class="note">' + esc(t(lang, 'cat.priceNote')) + '</p>' +
         '<h2 class="title sm" id="othersT">' + esc(t(lang, 'cat.other')) + '</h2><div class="chips">' + others + '</div></div></section>' +
-        '</main>';
+        '</main>' + orderBar(lang);
+    }
+
+    // Order list controls for one product line. Hidden without JavaScript (see styles.css).
+    function orderCtl(lang, nm) {
+      var units = ['crate', 'carton', 'kg'].map(function (u) { return '<option value="' + u + '">' + esc(t(lang, 'unit.' + u)) + '</option>'; }).join('');
+      return '<div class="ol">' +
+        '<button type="button" class="btn ol-add" aria-label="' + esc(t(lang, 'ol.addFor', { name: nm })) + '">+ ' + esc(t(lang, 'ol.add')) + '</button>' +
+        '<div class="ol-q" hidden><div class="ol-step">' +
+        '<button type="button" class="ol-minus" aria-label="' + esc(t(lang, 'ol.less', { name: nm })) + '">&minus;</button>' +
+        '<input class="ol-n" type="number" inputmode="numeric" min="1" max="9999" value="1" aria-label="' + esc(t(lang, 'ol.qty', { name: nm })) + '">' +
+        '<button type="button" class="ol-plus" aria-label="' + esc(t(lang, 'ol.more', { name: nm })) + '">+</button></div>' +
+        '<select class="ol-unit" aria-label="' + esc(t(lang, 'ol.unit', { name: nm })) + '">' + units + '</select>' +
+        '<button type="button" class="ol-x" aria-label="' + esc(t(lang, 'ol.remove', { name: nm })) + '">' + ICON.close.replace('width="22" height="22"', 'width="16" height="16"') + '</button></div></div>';
+    }
+    // Sticky bar at the bottom of product pages: count, review panel, send on WhatsApp, clear.
+    function orderBar(lang) {
+      return '<div class="ol-bar" id="olBar" hidden><div class="wrap ol-bar-in">' +
+        '<div class="ol-panel" id="olPanel" hidden><div class="ol-panel-head"><h2>' + esc(t(lang, 'ol.title')) + '</h2>' +
+        '<button type="button" class="ol-clear" id="olClear">' + esc(t(lang, 'ol.clear')) + '</button></div>' +
+        '<ul class="ol-lines" id="olLines" role="list"></ul><p class="ol-min">' + esc(t(lang, 'min.form')) + '</p></div>' +
+        '<div class="ol-row"><button type="button" class="ol-toggle" id="olToggle" aria-expanded="false" aria-controls="olPanel">' +
+        '<span class="ol-count" id="olCount" aria-live="polite"></span><span class="ol-view">' + esc(t(lang, 'ol.view')) + '</span></button>' +
+        '<button type="button" class="btn wa ol-send" id="olSend">' + ICON.chat.replace('width="28" height="28"', 'width="18" height="18"') + esc(t(lang, 'ol.send')) + '</button></div>' +
+        '</div></div>';
     }
 
     function legalMain(ctx) {
       var lang = ctx.lang, k = ctx.slug; // 'privacy' or 'terms'
       return '<main id="main"><section class="sec legal"><div class="wrap narrow"><h1 class="title">' + esc(t(lang, k + '.title')) + '</h1>' +
-        '<p>' + esc(t(lang, k + '.p1')) + '</p><p>' + esc(t(lang, k + '.p2')) + '</p></div></section></main>';
+        [1, 2, 3, 4, 5].map(function (n) { var key = k + '.p' + n; return I.en[key] ? '<p>' + esc(t(lang, key)) + '</p>' : ''; }).join('') + '</div></section></main>';
     }
 
     /* Dedicated contact page: intro with WhatsApp and phone buttons, then details and the enquiry form. */
     function contactMain(ctx) {
       var lang = ctx.lang, L = links(ctx);
-      var crumbs = '<nav class="crumbs ct-crumbs" aria-label="Breadcrumb"><a href="' + L.home + '">' + esc(t(lang, 'cat.home')) + '</a><span aria-hidden="true">/</span><span aria-current="page">' + esc(t(lang, 'contact.page')) + '</span></nav>';
+      var crumbs = '<nav class="crumbs ct-crumbs" aria-label="' + esc(t(lang, 'nav.crumbs')) + '"><a href="' + L.home + '">' + esc(t(lang, 'cat.home')) + '</a><span aria-hidden="true">/</span><span aria-current="page">' + esc(t(lang, 'contact.page')) + '</span></nav>';
       return '<main id="main">' + contact(ctx, crumbs) + '</main>';
+    }
+
+    // 404 page: one page for both languages, with links back home.
+    function notFoundMain(ctx) {
+      var L = links(ctx);
+      return '<main id="main"><section class="sec legal nf"><div class="wrap narrow">' +
+        '<p class="eyebrow">404</p><h1 class="title">' + esc(t('en', 'nf.title')) + '</h1><p>' + esc(t('en', 'nf.p')) + '</p>' +
+        '<div class="cta"><a class="btn primary lg" href="' + L.home + '">' + esc(t('en', 'nf.home')) + ICON.arrow + '</a>' +
+        '<a class="btn lg" href="' + L.div('veg') + '">' + esc(t('en', 'nf.products')) + '</a></div>' +
+        '<div class="nf-ar" lang="ar" dir="rtl"><h2 class="title sm">' + esc(t('ar', 'nf.title')) + '</h2><p>' + esc(t('ar', 'nf.p')) + '</p>' +
+        '<div class="cta"><a class="btn primary" href="' + ctx.base + 'ar/index.html">' + esc(t('ar', 'nf.home')) + '</a></div></div>' +
+        '</div></section></main>';
     }
 
     function render(ctx) {
       var out = header(ctx);
       if (ctx.page === 'home') {
-        out += '<main id="main">' + hero(ctx) + supply(ctx) + about(ctx) + brands(ctx) + why(ctx) + how(ctx) + ventures(ctx) + locations(ctx) + testimonials(ctx) + gallery(ctx) + cta(ctx) + contact(ctx) + '</main>';
+        out += '<main id="main">' + hero(ctx) + supply(ctx) + industries(ctx) + about(ctx) + brands(ctx) + why(ctx) + how(ctx) + ventures(ctx) + locations(ctx) + testimonials(ctx) + gallery(ctx) + cta(ctx) + contact(ctx) + '</main>';
       } else if (ctx.page === 'division') {
         out += divisionMain(ctx);
       } else if (ctx.page === 'contact') {
         out += contactMain(ctx);
+      } else if (ctx.page === 'notfound') {
+        out += notFoundMain(ctx);
       } else {
         out += legalMain(ctx);
       }
-      return out + footer(ctx);
+      return out + footer(ctx) + waFloat(ctx);
     }
 
     function title(ctx) {
       var lang = ctx.lang;
       if (ctx.page === 'home') return t(lang, 'site.title');
       if (ctx.page === 'contact') return t(lang, 'contact.page') + ' | ' + t(lang, 'brand.full');
+      if (ctx.page === 'notfound') return t(lang, 'nf.title') + ' | ' + t(lang, 'brand.full');
       if (ctx.page === 'division') return t(lang, 'supply.' + ctx.slug + '.t') + ' | ' + t(lang, 'brand.full');
       return t(lang, ctx.slug + '.title') + ' | ' + t(lang, 'brand.full');
     }
@@ -497,7 +576,7 @@
       return t(lang, 'site.desc');
     }
 
-    return { render: render, title: title, description: description, t: t, rich: rich, esc: esc };
+    return { render: render, title: title, description: description, t: t, rich: rich, esc: esc, itemId: itemId };
   }
 
   return { create: create, esc: esc };
